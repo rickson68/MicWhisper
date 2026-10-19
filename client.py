@@ -99,8 +99,8 @@ async def main():
                 await asyncio.sleep( args.chunk_ms / 1000)
             except websockets.exceptions.ConnectionClosed as e:
                 print("Conexão terminada.")
-                print(e)
-                conn.close()
+                print("Motivo:", e.reason)
+                await conn.close()
                 sys.exit()
     finally:
         await conn.close()

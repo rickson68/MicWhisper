@@ -5,6 +5,7 @@ import wave
 from hashlib import md5
 import argparse
 import websockets
+import sys
 
 class AudioWave:
     def __init__(self,name,chunk_size):
@@ -31,9 +32,34 @@ class AudioWave:
     def close(self):
         self.wave.close()
 
+class Connection:
+    def __init__(self):
+        self.ws = None
+    
+    async def connect(self,url):
+        self.ws = await websockets.connect(url)
+        return self.ws
+    
+    async def send(self, message):
+        if self.ws is None:
+            raise ConnectionError("WebSocket não conectado")
+
+        await self.ws.send(message)
+
+    async def recv(self):
+        if self.ws is None:
+            raise ConnectionError("WebSocket não conectado")
+
+        return await self.ws.recv()
+    
+    async def close(self):
+        if self.ws is not None:
+            await self.ws.close()
+            self.ws = None
+       
+
 async def send_frame(url,frames,frame_size):
     async with websockets.connect(url) as ws:
-        msg = await ws.recv()
         for i,frame in enumerate(frames):
             msg = json.dumps(frame)
             try:	
@@ -43,7 +69,7 @@ async def send_frame(url,frames,frame_size):
             except Exception as e:
                 print(e)
 
-if __name__ == "__main__":
+async def main():
     p = argparse.ArgumentParser()
     p.add_argument("wav_file")
     p.add_argument("--url",default="ws://localhost:8000/send")
@@ -60,7 +86,30 @@ if __name__ == "__main__":
         frames.append({"hash_frame":hash_frame,"data":b64encode(frame).decode("ascii")})
     
     print("Connectando Socket")
-    asyncio.run(send_frame(args.url,frames,args.chunk_ms))
-    
+    #asyncio.run(send_frame(args.url,frames,args.chunk_ms))
+    try:
+        conn = Connection()
+        await conn.connect(args.url)
+        
+        for i,frame in enumerate(frames):
+            msg = json.dumps(frame)
+            try:	
+                await conn.send(msg)
+                print(f"Send chunk: {i} hash:{frame['hash_frame']}")
+                await asyncio.sleep( args.chunk_ms / 1000)
+            except websockets.exceptions.ConnectionClosed as e:
+                print("Conexão terminada.")
+                print(e)
+                conn.close()
+                sys.exit()
+    finally:
+        await conn.close()
+
     wave.close()
 
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+         print("\nPrograma encerrado pelo usuário.")
+            

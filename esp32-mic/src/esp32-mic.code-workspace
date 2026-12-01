@@ -1,0 +1,12 @@
+{
+	"folders": [
+		{
+			"path": "../../../../esp32-mic"
+		},
+		{
+			"name": "esp32-mic",
+			"path": ".."
+		}
+	],
+	"settings": {}
+}

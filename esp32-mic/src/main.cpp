@@ -2,13 +2,8 @@
  * mic whisper  -  ESP32 DevKit V1 + MAX4466  ->  WebSocket        (v4, core ESP32 2.x)
  *
  * Ligação:  MAX4466 VCC -> 3V3 | GND -> GND | OUT -> GPIO34 (ADC1_CH6)
- *
- * Formato do PACKET (binário, 1 frame WebSocket por packet):
- *   - 20 ms de áudio = 320 amostras
- *   - PCM signed 16-bit little-endian, mono, 16 kHz, SEM header WAV
- *   - 640 bytes por packet
- *
- * Biblioteca: "WebSockets" by Markus Sattler (links2004)
+ * 
+ * Não esqueça de modificar o arquivo secrects.h.example com suas próprias credenciais e renomeando sem .example.
  *
  * Dois modos de amostragem (escolha em USE_I2S_ADC):
  *   0 = TIMER de hardware a 16 kHz + adc1_get_raw()   (padrão; é o que gerou voz antes,
@@ -38,9 +33,9 @@
 #define MIC_ADC_CHANNEL      ADC1_CHANNEL_6    // GPIO34
 #define SAMPLE_RATE_HZ       16000
 #define PACKET_MS            100
-#define SAMPLES_PER_PACKET   (SAMPLE_RATE_HZ * PACKET_MS / 1000)   // 320
-#define PACKET_BYTES         (SAMPLES_PER_PACKET * sizeof(int16_t)) // 640
-#define PACKET_POOL          16                                    // 16 x 20 ms = 320 ms de folga
+#define SAMPLES_PER_PACKET   (SAMPLE_RATE_HZ * PACKET_MS / 1000)   
+#define PACKET_BYTES         (SAMPLES_PER_PACKET * sizeof(int16_t)) 
+#define PACKET_POOL          16                                    
 
 // Modo timer: 2 MHz / 125 ticks = 16 kHz exatos (62,5 us)
 #define TIMER_BASE_HZ        2000000UL
@@ -49,7 +44,7 @@
 // Modo I2S: fator de decimação (1 = I2S já entrega 16 kHz; se a taxa_real vier ~32000, use 2)
 #define ADC_DECIM            1
 #define I2S_PORT             I2S_NUM_0
-#define DMA_READ_SAMPLES     320
+#define DMA_READ_SAMPLES     1600
 
 // ======================= ESTADO GLOBAL =======================
 static int16_t packets[PACKET_POOL][SAMPLES_PER_PACKET];
@@ -178,7 +173,6 @@ static void samplingStart() {
 }
 #endif
 
-// ======================= WEBSOCKET =======================
 static void onWsEvent(WStype_t type, uint8_t *payload, size_t length) {
   switch (type) {
     case WStype_CONNECTED:
@@ -194,7 +188,6 @@ static void onWsEvent(WStype_t type, uint8_t *payload, size_t length) {
   }
 }
 
-// ======================= TASK DE REDE =======================
 static void taskNetwork(void *pv) {
   uint32_t lastLog = millis();
   uint32_t lastSent = 0, lastSamples = 0;
@@ -203,7 +196,6 @@ static void taskNetwork(void *pv) {
     ws.loop();
 
     int id;
-    // Timeout curto para continuar chamando ws.loop() (ping/pong, reconexão)
     if (xQueueReceive(readyQ, &id, pdMS_TO_TICKS(2)) == pdTRUE) {
       if (wsConnected) {
         if (ws.sendBIN((uint8_t *)packets[id], PACKET_BYTES)) statSent++;
@@ -211,7 +203,7 @@ static void taskNetwork(void *pv) {
       } else {
         statNetDrops++;
       }
-      xQueueSend(freeQ, &id, 0);                   // devolve o buffer ao pool
+      xQueueSend(freeQ, &id, 0);                   
     }
 
     uint32_t now = millis();
@@ -232,10 +224,9 @@ static void taskNetwork(void *pv) {
   }
 }
 
-// ======================= SETUP =======================
 static void connectWiFi() {
   WiFi.mode(WIFI_STA);
-  WiFi.setSleep(false);                // desliga power-save: reduz latência/jitter
+  WiFi.setSleep(false);                
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   Serial.printf("[WiFi] conectando a %s", WIFI_SSID);
@@ -251,12 +242,10 @@ void setup() {
   delay(300);
   Serial.printf("\n[mic whisper] iniciando (modo %s)\n", USE_I2S_ADC ? "I2S/DMA" : "timer + adc1_get_raw");
 
-  // Filas e pool
   freeQ  = xQueueCreate(PACKET_POOL, sizeof(int));
   readyQ = xQueueCreate(PACKET_POOL, sizeof(int));
   for (int i = 0; i < PACKET_POOL; i++) xQueueSend(freeQ, &i, 0);
 
-  // WiFi + WebSocket
   connectWiFi();
 #if WS_USE_SSL
   ws.beginSSL(WS_HOST, WS_PORT, WS_PATH);
@@ -267,11 +256,10 @@ void setup() {
   ws.setReconnectInterval(2000);
   ws.enableHeartbeat(15000, 3000, 2);
 
-  // Rede no core 0 (junto do WiFi); amostragem no core 1
   xTaskCreatePinnedToCore(taskNetwork, "network", 8192, nullptr, 5, nullptr, 0);
   samplingStart();
 }
 
 void loop() {
-  vTaskDelete(nullptr);   // tudo roda nas tasks
+  vTaskDelete(nullptr);   
 }
